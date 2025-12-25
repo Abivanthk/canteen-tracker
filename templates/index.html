@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Canteen Seat Management</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+            padding: 20px;
+        }
+
+        .connection-status {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            z-index: 1000;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+
+        .connection-status.connected {
+            background: #28a745;
+            color: white;
+        }
+
+        .connection-status.disconnected {
+            background: #dc3545;
+            color: white;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .header h1 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: center;
+            gap: 40px;
+            font-size: 18px;
+            flex-wrap: wrap;
+        }
+
+        .stat-item {
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+
+        .stat-item.vacant {
+            color: #28a745;
+        }
+
+        .stat-item.occupied {
+            color: #dc3545;
+        }
+
+        .stat-item.updated {
+            animation: pulse 0.5s;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-bottom: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 500;
+        }
+
+        .legend-box {
+            width: 35px;
+            height: 35px;
+            border: 2px solid #333;
+            border-radius: 5px;
+        }
+
+        .legend-box.vacant {
+            background-color: #28a745;
+        }
+
+        .legend-box.occupied {
+            background-color: #dc3545;
+        }
+
+        .canteen-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 50px 40px;
+            border: 4px solid #333;
+            border-radius: 10px;
+            position: relative;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+
+        .entry-label {
+            display: none;
+        }
+
+        .area-label {
+            position: absolute;
+            font-weight: bold;
+            font-size: 18px;
+            color: white;
+            padding: 10px 20px;
+            border: 2px solid #333;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+
+        .counter-label {
+            top: 30px;
+            right: 30px;
+            background: #ffc107;
+        }
+
+        .kitchen-label {
+            bottom: 30px;
+            right: 30px;
+            background: #ff5722;
+        }
+
+        .canteen-layout {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 40px;
+            min-height: 700px;
+            padding-right: 60px;
+        }
+
+        .section {
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+        }
+
+        .section.horizontal-tables {
+            flex-direction: row;
+            flex-wrap: wrap;
+            justify-content: flex-start;
+            gap: 20px;
+            grid-column: 1 / 3;
+            margin-top: 30px;
+        }
+
+        .table-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .table-label {
+            font-weight: bold;
+            font-size: 16px;
+            color: #333;
+            background: #e9ecef;
+            padding: 5px 15px;
+            border-radius: 5px;
+            border: 2px solid #666;
+        }
+
+        .table {
+            display: flex;
+            gap: 6px;
+            padding: 12px;
+            background: #f8f9fa;
+            border: 3px solid #333;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .table.horizontal {
+            flex-direction: row;
+            flex-wrap: wrap;
+            max-width: 420px;
+        }
+
+        .table.vertical {
+            flex-direction: column;
+        }
+
+        .table.vertical-wrapped {
+            flex-direction: row;
+            flex-wrap: wrap;
+            max-width: 200px;
+        }
+
+        .table.square-layout {
+            flex-direction: row;
+            flex-wrap: wrap;
+            max-width: 110px;
+            justify-content: center;
+        }
+
+        .table.outer {
+            background: #e3f2fd;
+        }
+
+        .table.inner {
+            background: #fff3e0;
+        }
+
+        .seat {
+            width: 45px;
+            height: 45px;
+            border: 3px solid #333;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 14px;
+            position: relative;
+        }
+
+        .seat.vacant {
+            background-color: #28a745;
+            color: white;
+        }
+
+        .seat.occupied {
+            background-color: #dc3545;
+            color: white;
+        }
+
+        .seat:hover {
+            transform: scale(1.15);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+
+        .seat:active {
+            transform: scale(1.05);
+        }
+
+        .seat.flash {
+            animation: flash 0.5s;
+        }
+
+        @keyframes flash {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        @media (max-width: 1200px) {
+            .canteen-layout {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 768px) {
+            .canteen-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .stats {
+                gap: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="connection-status disconnected" id="connectionStatus">
+        ⚠️ Connecting...
+    </div>
+
+    <div class="header">
+        <h1>🍽️ Canteen Seat Management System</h1>
+        <div class="stats">
+            <div class="stat-item vacant">
+                ✅ Vacant: <span id="vacantCount">0</span>
+            </div>
+            <div class="stat-item">
+                📊 Total: <span id="totalCount">0</span>
+            </div>
+            <div class="stat-item occupied">
+                ❌ Occupied: <span id="occupiedCount">0</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="legend">
+        <div class="legend-item">
+            <div class="legend-box vacant"></div>
+            <span>Vacant (Click to Occupy)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-box occupied"></div>
+            <span>Occupied (Click to Free)</span>
+        </div>
+        <div class="legend-item">
+            <span>🔴 Live Updates Enabled</span>
+        </div>
+    </div>
+
+    <div class="canteen-container">
+        <div class="entry-label entry-1">E1 - Entry</div>
+        <div class="entry-label entry-2">E2 - Entry</div>
+        <div class="entry-label entry-3">E3 - Entry</div>
+        <div class="area-label counter-label">C - Counter</div>
+        <div class="area-label kitchen-label">K - Kitchen</div>
+
+        <div class="canteen-layout" id="canteenLayout">
+            <!-- Will be populated by JavaScript -->
+        </div>
+    </div>
+
+    <script>
+        let seatsData = {};
+        let socket;
+
+        // Initialize Socket.IO connection
+        function initSocket() {
+            socket = io();
+
+            socket.on('connect', function() {
+                console.log('Connected to server');
+                updateConnectionStatus(true);
+            });
+
+            socket.on('disconnect', function() {
+                console.log('Disconnected from server');
+                updateConnectionStatus(false);
+            });
+
+            // Listen for real-time seat updates
+            socket.on('seat_update', function(data) {
+                console.log('Received seat update:', data);
+                seatsData = data.seats;
+                updateStats(data.vacant_count, data.total_seats);
+                renderLayout();
+
+                // Flash the updated seat if specified
+                if (data.updated_table !== undefined && data.updated_seat !== undefined) {
+                    flashSeat(data.updated_table, data.updated_seat);
+                }
+            });
+        }
+
+        // Update connection status indicator
+        function updateConnectionStatus(connected) {
+            const statusEl = document.getElementById('connectionStatus');
+            if (connected) {
+                statusEl.className = 'connection-status connected';
+                statusEl.textContent = '🟢 Live Connected';
+            } else {
+                statusEl.className = 'connection-status disconnected';
+                statusEl.textContent = '🔴 Disconnected';
+            }
+        }
+
+        // Update statistics with animation
+        function updateStats(vacant, total) {
+            document.getElementById('vacantCount').textContent = vacant;
+            document.getElementById('totalCount').textContent = total;
+            document.getElementById('occupiedCount').textContent = total - vacant;
+
+            // Add pulse animation to stats
+            document.querySelectorAll('.stat-item').forEach(el => {
+                el.classList.add('updated');
+                setTimeout(() => el.classList.remove('updated'), 500);
+            });
+        }
+
+        // Flash animation for updated seat
+        function flashSeat(table, seatIndex) {
+            setTimeout(() => {
+                const seatEl = document.querySelector(`[data-table="${table}"][data-seat="${seatIndex}"]`);
+                if (seatEl) {
+                    seatEl.classList.add('flash');
+                    setTimeout(() => seatEl.classList.remove('flash'), 500);
+                }
+            }, 100);
+        }
+
+        // Toggle seat status
+        function toggleSeat(table, seatIndex) {
+            // Send toggle request via Socket.IO for real-time update
+            socket.emit('toggle_seat', {
+                table: table,
+                seat_index: seatIndex
+            });
+        }
+
+        // Render the canteen layout
+        function renderLayout() {
+            const layout = document.getElementById('canteenLayout');
+            layout.innerHTML = '';
+
+            // Define layout structure based on the image
+            // Outer tables (1-17): 8 seats
+            // Tables 1-3: horizontal layout (8 seats in a row)
+            // Tables 4-13: vertical wrapped (4-4 seats, two rows)
+            // Tables 14-17: horizontal layout (8 seats in a row), arranged horizontally
+            // Inner tables (18-29): 4 seats in 2x2 square
+            const sections = [
+                // Left section - Outer tables (1, 4-8)
+                {
+                    tables: [1, 4, 5, 6, 7, 8],
+                    orientation: ['horizontal', 'vertical-wrapped', 'vertical-wrapped', 'vertical-wrapped', 'vertical-wrapped', 'vertical-wrapped'],
+                    type: 'outer'
+                },
+                // Center-left section - Outer tables (2, 9-13)
+                {
+                    tables: [2, 9, 10, 11, 12, 13],
+                    orientation: ['horizontal', 'vertical-wrapped', 'vertical-wrapped', 'vertical-wrapped', 'vertical-wrapped', 'vertical-wrapped'],
+                    type: 'outer'
+                },
+                // Center-right section - Table 3 and Inner tables (18-22)
+                {
+                    tables: [3, 18, 19, 20, 21, 22],
+                    orientation: ['horizontal', 'square', 'square', 'square', 'square', 'square'],
+                    type: 'mixed'
+                },
+                // Right section - Inner tables (23-29)
+                {
+                    tables: [23, 24, 25, 26, 27, 28, 29],
+                    orientation: ['square', 'square', 'square', 'square', 'square', 'square', 'square'],
+                    type: 'inner',
+                    isHorizontal: false
+                }
+            ];
+
+            sections.forEach(section => {
+                const sectionDiv = document.createElement('div');
+                sectionDiv.className = section.isHorizontal ? 'section horizontal-tables' : 'section';
+
+                section.tables.forEach((tableNum, idx) => {
+                    if (seatsData[tableNum]) {
+                        const container = document.createElement('div');
+                        container.className = 'table-container';
+
+                        const label = document.createElement('div');
+                        label.className = 'table-label';
+                        const seatCount = seatsData[tableNum].length;
+                        const tableType = seatCount === 8 ? 'Outer' : 'Inner';
+                        label.textContent = `Table ${tableNum} (${tableType})`;
+                        container.appendChild(label);
+
+                        const table = document.createElement('div');
+                        const isInner = tableNum >= 18 && tableNum <= 29;
+                        const layoutClass = section.orientation[idx] === 'square' ? 'square-layout' :
+                                          section.orientation[idx] === 'vertical-wrapped' ? 'vertical-wrapped' :
+                                          section.orientation[idx];
+                        table.className = `table ${layoutClass} ${isInner ? 'inner' : 'outer'}`;
+
+                        seatsData[tableNum].forEach((isVacant, seatIndex) => {
+                            const seat = document.createElement('div');
+                            seat.className = `seat ${isVacant ? 'vacant' : 'occupied'}`;
+                            seat.textContent = seatIndex + 1;
+                            seat.title = `Table ${tableNum}, Seat ${seatIndex + 1} - ${isVacant ? 'Vacant' : 'Occupied'}`;
+                            seat.setAttribute('data-table', tableNum);
+                            seat.setAttribute('data-seat', seatIndex);
+                            seat.onclick = () => toggleSeat(tableNum, seatIndex);
+                            table.appendChild(seat);
+                        });
+
+                        container.appendChild(table);
+                        sectionDiv.appendChild(container);
+                    }
+                });
+
+                layout.appendChild(sectionDiv);
+            });
+
+            // Add tables 14-17 in a horizontal line at the bottom
+            const bottomSection = document.createElement('div');
+            bottomSection.className = 'section horizontal-tables';
+            bottomSection.style.gridColumn = '1 / -1';
+            bottomSection.style.marginTop = '20px';
+
+            [14, 15, 16, 17].forEach(tableNum => {
+                if (seatsData[tableNum]) {
+                    const container = document.createElement('div');
+                    container.className = 'table-container';
+
+                    const label = document.createElement('div');
+                    label.className = 'table-label';
+                    label.textContent = `Table ${tableNum} (Outer)`;
+                    container.appendChild(label);
+
+                    const table = document.createElement('div');
+                    table.className = 'table horizontal outer';
+
+                    seatsData[tableNum].forEach((isVacant, seatIndex) => {
+                        const seat = document.createElement('div');
+                        seat.className = `seat ${isVacant ? 'vacant' : 'occupied'}`;
+                        seat.textContent = seatIndex + 1;
+                        seat.title = `Table ${tableNum}, Seat ${seatIndex + 1} - ${isVacant ? 'Vacant' : 'Occupied'}`;
+                        seat.setAttribute('data-table', tableNum);
+                        seat.setAttribute('data-seat', seatIndex);
+                        seat.onclick = () => toggleSeat(tableNum, seatIndex);
+                        table.appendChild(seat);
+                    });
+
+                    container.appendChild(table);
+                    bottomSection.appendChild(container);
+                }
+            });
+
+            layout.appendChild(bottomSection);
+        }
+
+        // Initialize on page load
+        window.addEventListener('DOMContentLoaded', function() {
+            initSocket();
+        });
+    </script>
+</body>
+</html>
